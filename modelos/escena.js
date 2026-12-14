@@ -118,7 +118,7 @@ export function montarModelo(contenedor, tipo = 'familia') {
     const opciones = {alpha:true, antialias:true, powerPreference:'high-performance'};
     const context = lona.getContext('webgl2', opciones);
     if(!context)throw new Error('WebGL no disponible');
-    renderer = new THREE.WebGLRenderer({...opciones,canvas:lona,context});
+    renderer = new THREE.WebGLRenderer({...opciones,canvas:lona,context,logarithmicDepthBuffer:piso});
     renderer.setClearColor(0x000000, 0);
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -198,7 +198,8 @@ export function montarModelo(contenedor, tipo = 'familia') {
           } else if(piso){ const nm=m.material.name||''; if(/^(Degrade Alu crudo|Cielorraso|Glass$)/.test(nm)){ m.visible=false; }
             // capas internas del muro: quedan ocultas y no pelean con las caras visibles (evita el titileo)
             if(/^(Degrade Fenolico|Degrade Lana de vidrio|Degrade Placa de yeso|Degrade Junta)/.test(nm)) m.visible=false;
-            if(/^(Huevera|Alucobond)/.test(nm)){ m.material.polygonOffset=true; m.material.polygonOffsetFactor=nm.startsWith('Huevera')?-2:-1; m.material.polygonOffsetUnits=nm.startsWith('Huevera')?-4:-2; } iluminarZona(m.material, uniformeZona); }
+            const prio=[[/^Huevera/,6],[/^Alucobond/,4],[/^Degrade Chapa galvanizada lockers/,3],[/^RiiBN Fieltro verde/,3],[/^Degrade Negro monitor/,3],[/^Degrade Boucle/,2],[/^Degrade Voile/,2]].find(([r])=>r.test(nm));
+            if(prio){ m.material.polygonOffset=true; m.material.polygonOffsetFactor=-prio[1]; m.material.polygonOffsetUnits=-prio[1]*4; } iluminarZona(m.material, uniformeZona); }
         });
         grupo.updateMatrixWorld(true);
         caja.setFromObject(grupo,true);

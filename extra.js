@@ -5,8 +5,8 @@
     const pasos = [
       ['Búsqueda y ficha', 'Buscá', 'Cada fuente tiene su ficha: dónde está y cómo se accede.'],
       ['Mesa de trabajo', 'Vinculá', 'En la mesa se unen pregunta, hipótesis, fuentes y hallazgo.'],
-      ['Pedir en sala', 'Pedí', 'Desde la ficha. Te llega un código para el locker del 5.º piso.'],
-      ['Perfil · en la sala', 'Trabajá', 'En el piso, con el material y el equipo.'],
+      ['En la Sala · código del locker', 'Pedí', 'Desde la ficha. Te llega un código para el locker del 5.º piso.'],
+      ['Perfil · tus archivos', 'Trabajá', 'En el piso, con el material y el equipo.'],
       ['Investigación publicada', 'Publicá', 'Se suma al archivo y otros la continúan.']
     ];
     const nodos = [...sec.querySelectorAll('.x-nodo')], imgs = [...sec.querySelectorAll('.x-capturas img')];
