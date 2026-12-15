@@ -63,9 +63,12 @@ const CAPAS = [
 const memoria = new Map();
 function leerBytes(nombre){
   if(!memoria.has(nombre)) memoria.set(nombre, import(new URL('datos/'+nombre+'.js',base).href).then(({default:b64})=>{
-    const bin = atob(b64), bytes = new Uint8Array(bin.length);
-    for(let k=0;k<bin.length;k++) bytes[k]=bin.charCodeAt(k);
-    return bytes;
+    // fetch decodifica el base64 fuera del hilo principal (el viejo bucle trababa el scroll)
+    return fetch('data:application/octet-stream;base64,'+b64).then(r=>r.arrayBuffer()).then(b=>new Uint8Array(b)).catch(()=>{
+      const bin = atob(b64), bytes = new Uint8Array(bin.length);
+      for(let k=0;k<bin.length;k++) bytes[k]=bin.charCodeAt(k);
+      return bytes;
+    });
   }));
   return memoria.get(nombre);
 }
@@ -120,7 +123,7 @@ export function montarModelo(contenedor, tipo = 'familia') {
     if(!context)throw new Error('WebGL no disponible');
     renderer = new THREE.WebGLRenderer({...opciones,canvas:lona,context,logarithmicDepthBuffer:piso});
     renderer.setClearColor(0x000000, 0);
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, piso ? 1.5 : 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = .86;
     renderer.transmissionResolutionScale = .7;
@@ -220,6 +223,9 @@ export function montarModelo(contenedor, tipo = 'familia') {
         modelos.set(nombre,{grupo,altura:medida.y,ancho:medida.x,fondo:medida.z});
         escena.add(grupo);
       }));
+      if(descartado) return;
+      // Compila los shaders sin bloquear antes del primer cuadro
+      try { if(renderer.compileAsync) await renderer.compileAsync(escena,camara); } catch(e) {}
       if(descartado) return;
       renderer.shadowMap.needsUpdate = true;
       contenedor.dataset.modelo = 'listo';
@@ -345,7 +351,7 @@ export function montarModelo(contenedor, tipo = 'familia') {
     primera=false;
     if(enMovimiento || colorEnMovimiento || camara.position.distanceToSquared(destino)>.000005 || centro.distanceToSquared(objetivo)>.000005)pedirFrame(true);
   }
-  const proximidad = new IntersectionObserver(([e])=>{cerca=e.isIntersecting;if(cerca)cargar();},{rootMargin:'1600px'});
+  const proximidad = new IntersectionObserver(([e])=>{cerca=e.isIntersecting;if(cerca)cargar();},{rootMargin:piso?'9000px':'1600px'});
   const visibilidad = new IntersectionObserver(([e])=>{visible=e.isIntersecting;if(visible){if(!piso&&entrada===-1&&!reducir.matches)entrada=performance.now();pedirFrame();}});
   const refrescarPiso = () => pedirFrame();
   if(piso){

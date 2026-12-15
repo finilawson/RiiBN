@@ -127,43 +127,79 @@ function cargarCuadros() {
   const siguiente = () => {
     for (let n = 0; n < 6 && k < orden.length; n++, k++) {
       const i = orden[k], im = new Image(); im.decoding = 'async'; im.src = rutaCuadro(i);
-      im.onload = () => { (im.decode ? im.decode() : Promise.resolve()).catch(() => {}).then(() => { cuadros[i] = im; if (Math.abs(i - fActual) < 3) dibujarCuadro(); }); };
+      im.onload = () => { (im.decode ? im.decode() : Promise.resolve()).catch(() => {}).then(() => { cuadros[i] = im; if (Math.abs(i - fActual) <= RADIO) ventana(Math.round(fActual)); if (Math.abs(i - fActual) < 3) { ultimo = ''; dibujarCuadro(); } }); };
     }
     if (k < orden.length) setTimeout(siguiente, 60);
   };
   siguiente();
 }
 new IntersectionObserver(([e]) => { if (e.isIntersecting) cargarCuadros(); }, { rootMargin: '2400px' }).observe(cine);
+// Resolución del lienzo: nunca más que la del video (1280 px). El CSS lo estira.
+const MAXW = 1280;
 function tamLienzo() {
-  const r = devicePixelRatio > 1 ? 1.5 : 1;
-  lienzo.width = Math.round(lienzo.clientWidth * r); lienzo.height = Math.round(lienzo.clientHeight * r);
+  const r = Math.min(devicePixelRatio || 1, 1.5);
+  const w = Math.min(MAXW, Math.round(lienzo.clientWidth * r));
+  const h = Math.round(w * lienzo.clientHeight / Math.max(1, lienzo.clientWidth));
+  if (w === lienzo.width && h === lienzo.height) return;
+  lienzo.width = w; lienzo.height = h;
+  bitmaps.forEach(b => b.close && b.close()); bitmaps.clear(); pedidos.clear();
+  ultimo = '';
+  ventana(Math.round(fActual));
   dibujarCuadro();
+}
+// Cuadros ya decodificados (ImageBitmap) solo alrededor del cuadro actual:
+// así el navegador no redecodifica en pleno scroll y no se llena la memoria.
+const bitmaps = new Map(), pedidos = new Set(), RADIO = 26;
+function ventana(c) {
+  if (!lienzo.width || typeof createImageBitmap !== 'function') return;
+  for (let d = 0; d <= RADIO; d++) for (const i of d ? [c + d, c - d] : [c]) {
+    if (i < 0 || i >= TOTAL || !cuadros[i] || bitmaps.has(i) || pedidos.has(i)) continue;
+    const im = cuadros[i], s = Math.max(lienzo.width / im.naturalWidth, lienzo.height / im.naturalHeight);
+    pedidos.add(i);
+    createImageBitmap(im, { resizeWidth: Math.round(im.naturalWidth * Math.min(1, s)), resizeHeight: Math.round(im.naturalHeight * Math.min(1, s)), resizeQuality: 'medium' })
+      .then(b => {
+        pedidos.delete(i);
+        if (Math.abs(i - fActual) > RADIO + 8) { b.close(); return; }
+        bitmaps.set(i, b);
+        if (Math.abs(i - fActual) < 2) { ultimo = ''; dibujarCuadro(); }
+      }).catch(() => pedidos.delete(i));
+  }
+  bitmaps.forEach((b, i) => { if (Math.abs(i - c) > RADIO + 8) { b.close(); bitmaps.delete(i); } });
 }
 new ResizeObserver(tamLienzo).observe(lienzo);
 function cuadroCercano(i) {
+  for (let d = 0; d < TOTAL; d++) {
+    if (bitmaps.has(i - d)) return bitmaps.get(i - d); if (bitmaps.has(i + d)) return bitmaps.get(i + d);
+    if (d > 2) break;
+  }
   for (let d = 0; d < TOTAL; d++) { if (cuadros[i - d]) return cuadros[i - d]; if (cuadros[i + d]) return cuadros[i + d]; }
 }
 function pintarCuadro(im, alfa) {
-  const W = lienzo.width, H = lienzo.height, s = Math.max(W / im.naturalWidth, H / im.naturalHeight);
-  const w = im.naturalWidth * s, h = im.naturalHeight * s;
+  const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
+  const W = lienzo.width, H = lienzo.height, s = Math.max(W / iw, H / ih);
+  const w = iw * s, h = ih * s;
   ctx.globalAlpha = alfa;
   ctx.drawImage(im, (W - w) / 2, (H - h) / 2, w, h);
 }
 // Fundido entre los dos cuadros vecinos: el film no salta de imagen en imagen.
+let ultimo = '';
 function dibujarCuadro() {
   if (!lienzo.width) return;
-  const a = Math.floor(fActual), t = fActual - a;
-  const A = cuadroCercano(a), B = cuadros[Math.min(TOTAL - 1, a + 1)];
+  const a = Math.floor(fActual), t = Math.round((fActual - a) * 8) / 8;   // 8 pasos de fundido alcanzan
+  const clave = a + ':' + t;
+  if (clave === ultimo) return;
+  const A = cuadroCercano(a), B = t > 0 ? (bitmaps.get(Math.min(TOTAL - 1, a + 1)) || cuadros[Math.min(TOTAL - 1, a + 1)]) : null;
   if (!A) return;
-  ctx.imageSmoothingQuality = 'high';
+  ultimo = clave;
   pintarCuadro(A, 1);
-  if (B && t > .01) pintarCuadro(B, t);
+  if (B) pintarCuadro(B, t);
   ctx.globalAlpha = 1;
 }
 function animarFilm() {
   fRaf = 0;
   const d = fMeta - fActual;
-  fActual = Math.abs(d) < .01 || reduced.matches ? fMeta : fActual + d * .09;
+  fActual = Math.abs(d) < .02 || reduced.matches ? fMeta : fActual + d * .12;
+  ventana(Math.round(fActual + Math.sign(d) * 6));
   dibujarCuadro();
   if (fActual !== fMeta) fRaf = requestAnimationFrame(animarFilm);
 }
@@ -322,14 +358,16 @@ new ResizeObserver(trazar).observe(grafo);
 escena(desc, p => marcarRed(Math.min(3, Math.floor(p * 4.2))));
 
 /* ---------- modelos 3D: se montan cerca de su escena ---------- */
-const montar = (sel, tipo, alListo) => {
+const montar = (sel, tipo, alListo, aviso = sel) => {
   const cont = $(sel); if (!cont) return;
+  const ocioso = window.requestIdleCallback || (f => setTimeout(f, 200));
   new IntersectionObserver(([e], obs) => {
     if (!e.isIntersecting) return; obs.disconnect();
-    import('./modelos/escena.js').then(({ montarModelo }) => alListo(montarModelo(cont, tipo))).catch(() => {});
-  }, { rootMargin: '1800px' }).observe(cont);
+    ocioso(() => import('./modelos/escena.js').then(({ montarModelo }) => alListo(montarModelo(cont, tipo))).catch(() => {}), { timeout: 1500 });
+  }, { rootMargin: '1800px' }).observe($(aviso) || cont);
 };
-montar('#floorView', 'piso', m => { piso = m; pedir(); });
+// el piso 3D se prepara antes de que empiece el film, no en el medio del scroll
+montar('#floorView', 'piso', m => { piso = m; pedir(); }, '#espacio');
 /* despiece: explotada del panel (imagen) en lugar del modelo 3D viejo */
 { const dv = $('#despView'); if (dv) dv.innerHTML = '<div class="desp-capas" role="img" aria-label="Explotada: el proyecto sobre el edificio existente. Espacio plaza y puntos filtro sobre el piso original, Sala Bullrich encima y Sala Testa adentro."><img class="cp-piso" src="r/exp-piso.webp" alt=""><img class="cp-bull" src="r/exp-bullrich.webp" alt=""><img class="cp-testa" src="r/exp-testa.webp" alt=""></div>'; }
 montar('#familyView', 'familia', m => { familia = m; if (oActual >= 0) m.enfocar(objetos[oActual][3]); pedir(); });
